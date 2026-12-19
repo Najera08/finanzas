@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Finanzas" />
+  <meta name="theme-color" content="#0b0d13" />
+  <title>Finanzas · Mich & Eduardo</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- PANTALLA DE CONFIGURACIÓN (solo aparece si config.js sigue vacío) -->
+  <section id="setupScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <img src="./icon-192.png" alt="Finanzas" class="auth-logo" />
+      <h1>Conectar con Supabase</h1>
+      <p class="auth-subtitle">Edita <code>config.js</code> con tu Project URL y Anon Key para dejarlo permanente, o pégalos aquí para probar de inmediato en este navegador.</p>
+      <div id="setupError" class="error-box hidden"></div>
+      <form id="setupForm">
+        <div class="field">
+          <label for="cfgUrl">Project URL</label>
+          <input id="cfgUrl" class="input" type="url" placeholder="https://xxxxx.supabase.co" required />
+        </div>
+        <div class="field">
+          <label for="cfgKey">Anon / Publishable Key</label>
+          <input id="cfgKey" class="input" type="text" placeholder="eyJhbGciOi..." required />
+        </div>
+        <button type="submit" class="btn btn-primary">Guardar y continuar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- PANTALLA DE LOGIN (compatible con Face ID / iCloud Keychain) -->
+  <section id="loginScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <img src="./icon-192.png" alt="Finanzas" class="auth-logo" />
+      <h1>Finanzas de Casa</h1>
+      <p class="auth-subtitle">Inicia sesión con tu cuenta de Mich o Eduardo. iCloud guardará tu acceso con Face ID.</p>
+      <div id="loginError" class="error-box hidden"></div>
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">Correo</label>
+          <input id="loginEmail" class="input" type="email" autocomplete="username" placeholder="mich@ejemplo.com" required />
+        </div>
+        <div class="field">
+          <label for="loginPass">Contraseña</label>
+          <input id="loginPass" class="input" type="password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <button id="loginSubmitBtn" type="submit" class="btn btn-primary">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- APP PRINCIPAL -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand-title">
+          <span class="brand-dot"></span>
+          <span>Finanzas</span>
+        </div>
+        <div class="month-nav">
+          <button id="prevMonthBtn" aria-label="Mes anterior">‹</button>
+          <span id="monthLabel" class="month-label">...</span>
+          <button id="nextMonthBtn" aria-label="Mes siguiente">›</button>
+        </div>
+        <button id="refreshBtn" class="icon-btn" title="Actualizar datos">↻</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB 1: RESUMEN -->
+      <section id="tabSummary">
+        <div id="alertsContainer" class="alerts-stack"></div>
+
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <div class="kpi-label">Total del mes</div>
+            <div id="kpiTotal" class="kpi-value">$0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Falta cobrar</div>
+            <div id="kpiPendingCollect" class="kpi-value amber">$0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Pagado al banco</div>
+            <div id="kpiPaidBank" class="kpi-value green">$0</div>
+          </div>
+        </div>
+
+        <div class="segmented">
+          <button id="modePersonBtn" class="active">Por Persona</button>
+          <button id="modeCardBtn">Por Tarjeta</button>
+        </div>
+
+        <div id="summaryContent"></div>
+      </section>
+
+      <!-- TAB 2: BANDEJA APPLE PAY (POR CLASIFICAR) -->
+      <section id="tabInbox" class="hidden">
+        <div class="section-head" style="margin-top:0">
+          <h2>Bandeja Apple Pay</h2>
+          <span id="inboxCountText" style="font-size:12px;color:var(--text-muted)">0 pendientes</span>
+        </div>
+        <div id="inboxContent"></div>
+      </section>
+
+      <!-- TAB 3: TARJETAS, MSI Y AJUSTES -->
+      <section id="tabCards" class="hidden">
+        <div class="section-head" style="margin-top:0">
+          <h2>Tarjetas configuradas</h2>
+          <button id="openAddCardBtn" class="btn btn-secondary btn-sm">+ Nueva tarjeta</button>
+        </div>
+        <div id="cardsManageList"></div>
+
+        <div class="section-head">
+          <h2>Meses Sin Intereses activos</h2>
+        </div>
+        <div id="msiList"></div>
+
+        <div class="section-head">
+          <h2>Diagnóstico de alertas (9:00 AM)</h2>
+        </div>
+        <div class="panel" style="padding:14px 15px;">
+          <p style="margin:0 0 10px;font-size:13px;color:var(--text-muted)">
+            Prueba en vivo qué responderá el Modo Inteligente hoy al Atajo del iPhone.
+          </p>
+          <div class="field">
+            <label for="testSecretInput">Clave de Atajos (shortcut_secret)</label>
+            <input id="testSecretInput" class="input" type="password" placeholder="mich_edu_clave_2027_segura" />
+          </div>
+          <div class="row-2">
+            <button id="testAlertMichBtn" class="btn btn-secondary btn-sm">Probar Mich</button>
+            <button id="testAlertEduBtn" class="btn btn-secondary btn-sm">Probar Eduardo</button>
+          </div>
+          <pre id="testAlertOutput" class="hidden" style="margin:12px 0 0;padding:10px;border-radius:10px;background:var(--bg);font-size:12px;white-space:pre-wrap;color:#93c5fd;border:1px solid var(--border)"></pre>
+        </div>
+
+        <div class="section-head">
+          <h2>Cuenta</h2>
+        </div>
+        <div class="panel" style="padding:14px 15px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div id="currentUserEmail" style="font-size:13.5px;font-weight:600">...</div>
+            <div style="font-size:12px;color:var(--text-muted)">Sesión activa con Supabase</div>
+          </div>
+          <button id="logoutBtn" class="btn btn-danger btn-sm">Salir</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- NAVEGACIÓN INFERIOR -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="tabSummary">
+        <span class="nav-icon">📊</span>
+        <span>Resumen</span>
+      </button>
+      <button class="nav-item" data-tab="tabInbox">
+        <span class="nav-icon">⚡</span>
+        <span>Apple Pay</span>
+        <span id="inboxBadge" class="nav-badge hidden">0</span>
+      </button>
+      <button id="openAddExpenseBtn" class="fab-add" aria-label="Agregar gasto">+</button>
+      <button class="nav-item" data-tab="tabCards">
+        <span class="nav-icon">💳</span>
+        <span>Tarjetas</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: AGREGAR / CLASIFICAR GASTO -->
+  <div id="expenseModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="expenseModalTitle">Nuevo gasto</h3>
+        <button id="closeExpenseModal" class="icon-btn">✕</button>
+      </div>
+      <div id="expenseError" class="error-box hidden"></div>
+      <form id="expenseForm">
+        <input type="hidden" id="expPendingId" value="" />
+        <div class="field">
+          <label for="expAmount">Monto total ($ MXN)</label>
+          <input id="expAmount" class="input input-amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" required />
+        </div>
+        <div class="field">
+          <label for="expDesc">Concepto / Comercio</label>
+          <input id="expDesc" class="input" type="text" placeholder="Ej. HEB, Cena amigos, Amazon..." required />
+        </div>
+        <div class="field">
+          <label>Tarjeta</label>
+          <div id="expCardPills" class="pill-grid"></div>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="expDate">Fecha de compra</label>
+            <input id="expDate" class="input" type="date" required />
+          </div>
+          <div class="field">
+            <label for="expMonths">Mensualidades (MSI)</label>
+            <select id="expMonths" class="select">
+              <option value="1">Contado (1 pago)</option>
+              <option value="3">3 MSI</option>
+              <option value="6">6 MSI</option>
+              <option value="9">9 MSI</option>
+              <option value="12">12 MSI</option>
+              <option value="18">18 MSI</option>
+              <option value="24">24 MSI</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="cyclePreview" class="cycle-preview"></div>
+
+        <div class="field">
+          <label>¿Cómo se divide?</label>
+          <div class="split-grid">
+            <button type="button" class="split-btn active" data-split="familiar">
+              <div class="split-btn-title">🏠 Familiar</div>
+              <div class="split-btn-sub">Entre 4 (Mich, Luis, Mamá, Brenda)</div>
+            </button>
+            <button type="button" class="split-btn" data-split="pareja">
+              <div class="split-btn-title">❤️ En pareja</div>
+              <div class="split-btn-sub">Entre 2 (Mich y Amorcito)</div>
+            </button>
+            <button type="button" class="split-btn" data-split="personal">
+              <div class="split-btn-title">👤 Personal</div>
+              <div class="split-btn-sub">1 persona</div>
+            </button>
+            <button type="button" class="split-btn" data-split="custom">
+              <div class="split-btn-title">👥 Personalizado</div>
+              <div class="split-btn-sub">1 a 20 (fijos o amigos)</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Selector Personal (1 persona) -->
+        <div id="personalPickerBox" class="custom-box hidden">
+          <label style="display:block;font-size:12px;color:var(--text-muted);margin-bottom:8px;font-weight:600">¿De quién es este gasto?</label>
+          <div id="personalPersonPills" class="pill-grid"></div>
+        </div>
+
+        <!-- Selector Personalizado (1 a 20 personas) -->
+        <div id="customSplitBox" class="custom-box hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Fijos (toca para incluir):</span>
+            <span id="customCountLabel" style="font-size:12px;font-weight:700;color:#93c5fd">0 / 20</span>
+          </div>
+          <div id="customFixedPills" class="pill-grid" style="margin-bottom:12px;"></div>
+
+          <div class="segmented" style="margin-bottom:10px;">
+            <button type="button" id="customModeEqualBtn" class="active">Partes iguales</button>
+            <button type="button" id="customModeExactBtn">Monto exacto</button>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Participantes e invitados:</span>
+            <button type="button" id="addGuestBtn" class="btn btn-secondary btn-sm">+ Agregar amigo</button>
+          </div>
+
+          <div id="customParticipantsList"></div>
+          <datalist id="recentGuestsList"></datalist>
+
+          <div id="customBalanceInfo" style="margin-top:8px;font-size:12px;font-weight:600;color:var(--text-muted)"></div>
+        </div>
+
+        <button id="saveExpenseBtn" type="submit" class="btn btn-primary" style="margin-top:14px;">Guardar gasto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: AGREGAR / EDITAR TARJETA -->
+  <div id="cardModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="cardModalTitle">Nueva tarjeta</h3>
+        <button id="closeCardModal" class="icon-btn">✕</button>
+      </div>
+      <form id="cardForm">
+        <input type="hidden" id="cardEditId" value="" />
+        <div class="field">
+          <label for="cardName">Nombre de la tarjeta</label>
+          <input id="cardName" class="input" type="text" placeholder="Ej. BBVA Azul, RappiCard, Banamex" required />
+        </div>
+        <div class="field">
+          <label for="cardWalletMatch">Palabra clave de Apple Wallet (para auto-detectar)</label>
+          <input id="cardWalletMatch" class="input" type="text" placeholder="Ej. BBVA, Rappi, Citibanamex" />
+        </div>
+        <div class="field">
+          <label for="cardOwner">Titular (a quien le llegan las alertas del banco)</label>
+          <select id="cardOwner" class="select"></select>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="cardCutDay">Día de corte (1-31)</label>
+            <input id="cardCutDay" class="input" type="number" min="1" max="31" required />
+          </div>
+          <div class="field">
+            <label for="cardDueDay">Día límite de pago (1-31)</label>
+            <input id="cardDueDay" class="input" type="number" min="1" max="31" required />
+          </div>
+        </div>
+        <div class="field">
+          <label>Color</label>
+          <div id="cardColorSwatches" class="color-swatches"></div>
+        </div>
+        <button id="saveCardBtn" type="submit" class="btn btn-primary">Guardar tarjeta</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
