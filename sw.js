@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finanzas-casa-v1';
+const CACHE_NAME = 'finanzas-casa-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',

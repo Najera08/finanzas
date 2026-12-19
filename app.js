@@ -1,5 +1,5 @@
 /* ============================================================
-   FINANZAS CASA · APP PRINCIPAL (Supabase + PWA)
+   FINANZAS CASA · APP PRINCIPAL (Supabase + PWA v3)
    ============================================================ */
 
 (() => {
@@ -21,7 +21,6 @@
   let sb = null;
   let currentUser = null;
 
-  // App state
   const state = {
     selectedPeriod: getInitialPeriod(), // 'YYYY-MM'
     summaryMode: 'person', // 'person' | 'card'
@@ -30,20 +29,18 @@
     cards: [],
     cycles: [],
     allCyclesForAlerts: [],
-    installments: [], // for selectedPeriod (joined with expense & splits)
+    installments: [],
     activeMsiExpenses: [],
     pendingTx: [],
     recentGuestNames: [],
     expandedKeys: new Set(),
 
-    // Expense modal state
     expCardId: null,
     expSplitType: 'familiar',
     expPersonalPersonId: null,
-    customMode: 'equal', // 'equal' | 'exact'
-    customParticipants: [], // { key, person_id, guest_name, exactAmount, isPaidNow }
+    customMode: 'equal',
+    customParticipants: [],
 
-    // Card modal state
     cardColor: CARD_COLORS[0]
   };
 
@@ -57,7 +54,7 @@
       month: '2-digit',
       day: '2-digit'
     });
-    return fmt.format(new Date()); // 'YYYY-MM-DD'
+    return fmt.format(new Date());
   }
 
   function getInitialPeriod() {
@@ -94,7 +91,6 @@
     return Math.min(day, maxDay);
   }
 
-  // Computes exact billing_period ('YYYY-MM') & due_date ('YYYY-MM-DD') for each MSI installment
   function computeInstallmentSchedule(purchaseDateStr, cutDay, dueDay, totalMonths) {
     const [py, pm, pd] = purchaseDateStr.split('-').map(Number);
     const m0 = pm - 1;
@@ -166,14 +162,11 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
-  // Exact integer-cent distribution helpers
   function splitCentsEqually(totalCents, count, remainderIdx = 0) {
     const base = Math.floor(totalCents / count);
-    let rem = totalCents - base * count;
+    const rem = totalCents - base * count;
     const arr = new Array(count).fill(base);
-    if (rem > 0) {
-      arr[remainderIdx] += rem;
-    }
+    if (rem > 0) arr[remainderIdx] += rem;
     return arr;
   }
 
@@ -207,6 +200,17 @@
     });
   }
 
+  let appEnteredForUserId = null;
+
+  function triggerEnterApp(user) {
+    if (!user) return;
+    currentUser = user;
+    if (appEnteredForUserId === user.id) return;
+    appEnteredForUserId = user.id;
+    // Dispatch outside onAuthStateChange so GoTrue releases navigator.locks first
+    setTimeout(() => { enterApp(); }, 0);
+  }
+
   async function boot() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -222,23 +226,22 @@
 
     initSupabaseClient(url, key);
 
-    const { data: { session } } = await sb.auth.getSession();
-    if (session?.user) {
-      currentUser = session.user;
-      await enterApp();
-    } else {
-      showScreen('loginScreen');
-    }
-
-    sb.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
-        currentUser = session.user;
-        await enterApp();
+    sb.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+        triggerEnterApp(session.user);
       } else if (event === 'SIGNED_OUT') {
+        appEnteredForUserId = null;
         currentUser = null;
         showScreen('loginScreen');
       }
     });
+
+    const { data: { session } } = await sb.auth.getSession();
+    if (session?.user) {
+      triggerEnterApp(session.user);
+    } else {
+      showScreen('loginScreen');
+    }
   }
 
   async function enterApp() {
@@ -251,21 +254,19 @@
   // ============================================================
   // DATA LOADING (SUPABASE)
   // ============================================================
+  let loadSeq = 0;
+
   async function loadAllData() {
+    const mySeq = ++loadSeq;
     const refreshBtn = document.getElementById('refreshBtn');
     refreshBtn.textContent = '…';
     try {
       const today = getTodayMexicoStr();
-      const [
-        peopleRes,
-        cardsRes,
-        instRes,
-        cyclesRes,
-        alertCyclesRes,
-        pendingRes,
-        msiRes,
-        guestsRes
-      ] = await Promise.all([
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Tiempo de espera agotado al conectar con Supabase')), 12000)
+      );
+
+      const queriesPromise = Promise.all([
         sb.from('people').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
         sb.from('cards').select('*').order('created_at', { ascending: true }),
         sb.from('installments')
@@ -297,9 +298,22 @@
           .limit(100)
       ]);
 
-      if (peopleRes.error) throw peopleRes.error;
-      if (cardsRes.error) throw cardsRes.error;
-      if (instRes.error) throw instRes.error;
+      const results = await Promise.race([queriesPromise, timeoutPromise]);
+      if (mySeq !== loadSeq) return;
+
+      const [
+        peopleRes,
+        cardsRes,
+        instRes,
+        cyclesRes,
+        alertCyclesRes,
+        pendingRes,
+        msiRes,
+        guestsRes
+      ] = results;
+
+      const firstErr = results.find(r => r && r.error)?.error;
+      if (firstErr) throw firstErr;
 
       state.people = peopleRes.data || [];
       state.cards = cardsRes.data || [];
@@ -308,7 +322,6 @@
       state.allCyclesForAlerts = (alertCyclesRes.data || []).filter(c => c.cards?.is_active);
       state.pendingTx = pendingRes.data || [];
 
-      // Filter MSI that still have installments >= current month
       const curPeriod = getTodayMexicoStr().slice(0, 7);
       state.activeMsiExpenses = (msiRes.data || []).filter(exp => {
         const insts = exp.installments || [];
@@ -323,10 +336,13 @@
 
       renderAll();
     } catch (err) {
+      if (mySeq !== loadSeq) return;
       console.error(err);
-      showToast('Error al cargar datos: ' + (err.message || 'revisa tu conexión'));
+      showToast('Error al cargar: ' + (err.message || 'revisa tu conexión'));
     } finally {
-      refreshBtn.textContent = '↻';
+      if (mySeq === loadSeq) {
+        refreshBtn.textContent = '↻';
+      }
     }
   }
 
@@ -348,8 +364,8 @@
     renderAlerts();
     renderSummary();
     renderInbox();
-    renderCardsManage();
     renderMsiList();
+    renderCardsManage();
   }
 
   function updateInboxBadge() {
@@ -445,12 +461,9 @@
     let pendingCollect = 0;
     let paidBankTotal = 0;
 
-    // Group by Card
     const byCard = {};
-    // Group by Person/Guest key
     const byPerson = {};
 
-    // Seed fixed people so order stays consistent
     state.people.forEach(p => {
       byPerson[`p:${p.id}`] = {
         key: `p:${p.id}`,
@@ -501,7 +514,6 @@
           else pendingCollect += spAmt;
         }
 
-        // Card -> Person entry
         if (!byCard[card.id].people[pKey]) {
           byCard[card.id].people[pKey] = {
             key: pKey,
@@ -520,7 +532,6 @@
         cp.splitIds.push(sp.id);
         if (!sp.is_paid) cp.allPaid = false;
 
-        // Person -> Card entry
         if (!byPerson[pKey]) {
           byPerson[pKey] = {
             key: pKey,
@@ -588,8 +599,8 @@
     if (state.installments.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <strong>Sin gastos en ${formatPeriodLong(state.selectedPeriod)}</strong>
-          Toca el botón <strong>+</strong> abajo para registrar un gasto o clasifica uno de tu bandeja Apple Pay.
+          <span class="empty-state-title">Sin gastos en ${formatPeriodLong(state.selectedPeriod)}</span>
+          Toca el botón <strong>+</strong> abajo para registrar un gasto o clasifica uno desde <strong>Por clasificar</strong>.
         </div>
       `;
       return;
@@ -800,7 +811,6 @@
   }
 
   function attachSummaryHandlers(container, byPerson) {
-    // Expand/collapse card items inside person view
     container.querySelectorAll('[data-expand-key]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.expandKey;
@@ -810,7 +820,6 @@
       });
     });
 
-    // Copy WhatsApp message
     container.querySelectorAll('[data-copy-person]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const person = byPerson?.[btn.dataset.copyPerson];
@@ -838,7 +847,6 @@
       });
     });
 
-    // Toggle splits paid (per person-card)
     container.querySelectorAll('[data-toggle-splits]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const ids = btn.dataset.toggleSplits.split(',').filter(Boolean);
@@ -858,7 +866,6 @@
       });
     });
 
-    // Toggle card paid in bank (turns off alerts!)
     container.querySelectorAll('[data-toggle-card-paid]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const cardId = btn.dataset.toggleCardPaid;
@@ -884,7 +891,6 @@
       });
     });
 
-    // Delete expense
     container.querySelectorAll('[data-del-expense]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const expId = btn.dataset.delExpense;
@@ -901,7 +907,7 @@
   }
 
   // ============================================================
-  // TAB 2: APPLE PAY INBOX
+  // TAB 2: POR CLASIFICAR (APPLE PAY INBOX)
   // ============================================================
   function renderInbox() {
     const container = document.getElementById('inboxContent');
@@ -910,8 +916,8 @@
     if (state.pendingTx.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <strong>Todo clasificado ✨</strong>
-          Cuando tú o Mich paguen con Apple Pay, el gasto aparecerá aquí solito con monto, comercio y tarjeta listos para asignar en 2 toques.
+          <span class="empty-state-title">Todo clasificado ✨</span>
+          Cuando tú o Mich paguen con Apple Pay, el cargo caerá aquí solito con monto, comercio y tarjeta listos para asignar en 2 toques.
         </div>
       `;
       return;
@@ -966,7 +972,89 @@
   }
 
   // ============================================================
-  // TAB 3: CARDS MANAGEMENT & ACTIVE MSI
+  // TAB 3: MESES SIN INTERESES (DEDICADA)
+  // ============================================================
+  function renderMsiList() {
+    const container = document.getElementById('msiList');
+    const cardMap = getCardMap();
+    const curPeriod = getTodayMexicoStr().slice(0, 7);
+
+    const count = state.activeMsiExpenses.length;
+    document.getElementById('msiCountText').textContent = `${count} activo${count === 1 ? '' : 's'}`;
+
+    let totalMonthly = 0;
+    let totalRemaining = 0;
+
+    state.activeMsiExpenses.forEach(exp => {
+      const insts = exp.installments || [];
+      const monthly = Number(insts[0]?.amount || (exp.total_amount / exp.total_months));
+      totalMonthly += monthly;
+      insts.forEach(i => {
+        if (i.billing_period >= curPeriod) totalRemaining += Number(i.amount || 0);
+      });
+    });
+
+    document.getElementById('kpiMsiMonthly').textContent = money(totalMonthly);
+    document.getElementById('kpiMsiRemaining').textContent = money(totalRemaining);
+
+    if (count === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <span class="empty-state-title">Sin compras a MSI activas</span>
+          Cuando registres una compra a 3, 6, 9, 12 o más meses con el botón <strong>+</strong>, aquí verás su barra de avance y cuánto te falta por liquidar.
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = state.activeMsiExpenses.map(exp => {
+      const card = cardMap[exp.card_id];
+      const insts = (exp.installments || []).slice().sort((a, b) => a.month_number - b.month_number);
+      const passed = insts.filter(i => i.billing_period <= curPeriod).length;
+      const remainingAmt = insts
+        .filter(i => i.billing_period >= curPeriod)
+        .reduce((acc, i) => acc + Number(i.amount || 0), 0);
+      const last = insts[insts.length - 1];
+      const monthly = insts[0]?.amount || (exp.total_amount / exp.total_months);
+      const pct = Math.min(100, Math.round((Math.max(1, passed) / exp.total_months) * 100));
+
+      return `
+        <div class="panel" style="padding:14px 15px;border-left:4px solid ${escapeHtml(card?.color || '#3b82f6')}">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div style="min-width:0">
+              <div style="font-weight:700;font-size:15px;">${escapeHtml(exp.description)}</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
+                ${escapeHtml(card?.name || '')} · ${SPLIT_LABELS[exp.split_type] || exp.split_type} · Cuota ${Math.max(1, passed)}/${exp.total_months}
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+                Restan ${money(remainingAmt)} · Termina ${last ? formatPeriodLong(last.billing_period) : ''}
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <div style="font-weight:700;font-size:15px;color:#93c5fd">${money(monthly)}/mes</div>
+              <div style="font-size:11.5px;color:var(--text-muted)">Total ${money(exp.total_amount)}</div>
+              <button class="del-mini" data-del-msi="${exp.id}" title="Eliminar MSI" style="margin-top:2px">🗑</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${escapeHtml(card?.color || '#3b82f6')}"></div></div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-del-msi]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('¿Eliminar esta compra a MSI y todas sus mensualidades?')) return;
+        const { error } = await sb.from('expenses').delete().eq('id', btn.dataset.delMsi);
+        if (!error) {
+          showToast('Compra a MSI eliminada');
+          await loadAllData();
+        }
+      });
+    });
+  }
+
+  // ============================================================
+  // TAB 4: TARJETAS Y AJUSTES
   // ============================================================
   function renderCardsManage() {
     const container = document.getElementById('cardsManageList');
@@ -1019,55 +1107,6 @@
     });
   }
 
-  function renderMsiList() {
-    const container = document.getElementById('msiList');
-    const cardMap = getCardMap();
-    const curPeriod = getTodayMexicoStr().slice(0, 7);
-
-    if (state.activeMsiExpenses.length === 0) {
-      container.innerHTML = `<div class="empty-state"><strong>Sin compras a MSI activas</strong>Aquí verás el avance de todas tus compras a meses.</div>`;
-      return;
-    }
-
-    container.innerHTML = state.activeMsiExpenses.map(exp => {
-      const card = cardMap[exp.card_id];
-      const insts = (exp.installments || []).slice().sort((a, b) => a.month_number - b.month_number);
-      const passed = insts.filter(i => i.billing_period <= curPeriod).length;
-      const last = insts[insts.length - 1];
-      const monthly = insts[0]?.amount || (exp.total_amount / exp.total_months);
-      const pct = Math.min(100, Math.round((passed / exp.total_months) * 100));
-
-      return `
-        <div class="panel" style="padding:13px 15px;">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-            <div>
-              <div style="font-weight:700;font-size:14.5px;">${escapeHtml(exp.description)}</div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-                ${escapeHtml(card?.name || '')} · ${money(monthly)}/mes · Cuota ${Math.max(1, passed)}/${exp.total_months} · Termina ${last ? formatPeriodLong(last.billing_period) : ''}
-              </div>
-            </div>
-            <div style="text-align:right">
-              <div style="font-weight:700;font-size:14px;">${money(exp.total_amount)}</div>
-              <button class="del-mini" data-del-msi="${exp.id}" title="Eliminar MSI">🗑</button>
-            </div>
-          </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--accent)"></div></div>
-        </div>
-      `;
-    }).join('');
-
-    container.querySelectorAll('[data-del-msi]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('¿Eliminar esta compra a MSI y todas sus mensualidades?')) return;
-        const { error } = await sb.from('expenses').delete().eq('id', btn.dataset.delMsi);
-        if (!error) {
-          showToast('Compra a MSI eliminada');
-          await loadAllData();
-        }
-      });
-    });
-  }
-
   // ============================================================
   // EXPENSE MODAL (NEW & CLASSIFY APPLE PAY)
   // ============================================================
@@ -1094,14 +1133,12 @@
     state.expPersonalPersonId = state.people[0]?.id || null;
     state.customMode = 'equal';
 
-    // Seed custom participants with Mich + Amorcito by default
     const mich = state.people.find(p => p.slug === 'mich') || state.people[0];
     const edu = state.people.find(p => p.slug === 'eduardo') || state.people[1];
     state.customParticipants = [];
     if (mich) state.customParticipants.push({ key: `p:${mich.id}`, person_id: mich.id, guest_name: null, label: mich.name, exactAmount: '', isPaidNow: false });
     if (edu) state.customParticipants.push({ key: `p:${edu.id}`, person_id: edu.id, guest_name: null, label: edu.name, exactAmount: '', isPaidNow: false });
 
-    // Populate recent guest autocomplete
     document.getElementById('recentGuestsList').innerHTML = state.recentGuestNames
       .map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
 
@@ -1182,7 +1219,6 @@
     document.getElementById('customModeEqualBtn').classList.toggle('active', state.customMode === 'equal');
     document.getElementById('customModeExactBtn').classList.toggle('active', state.customMode === 'exact');
 
-    // Fixed people toggle pills
     const fixedBox = document.getElementById('customFixedPills');
     fixedBox.innerHTML = state.people.map(p => {
       const selected = state.customParticipants.some(x => x.person_id === p.id);
@@ -1218,7 +1254,6 @@
       });
     });
 
-    // Participant list
     const listBox = document.getElementById('customParticipantsList');
     const card = state.cards.find(c => c.id === state.expCardId);
     const totalAmt = parseFloat(document.getElementById('expAmount').value) || 0;
@@ -1324,7 +1359,6 @@
       return;
     }
 
-    // Build participant list according to split_type
     let participants = [];
     if (state.expSplitType === 'familiar') {
       participants = state.people.filter(p => p.is_family).map(p => ({
@@ -1370,7 +1404,6 @@
     saveBtn.textContent = 'Guardando...';
 
     try {
-      // 1. Insert expense
       const { data: expData, error: expErr } = await sb
         .from('expenses')
         .insert({
@@ -1386,7 +1419,6 @@
 
       if (expErr) throw expErr;
 
-      // 2. Build installments (exact cents across MSI)
       const totalCents = Math.round(totalAmount * 100);
       const instCentsArr = splitCentsEqually(totalCents, totalMonths, 0);
       const schedule = computeInstallmentSchedule(purchaseDate, card.cut_day, card.due_day, totalMonths);
@@ -1408,11 +1440,9 @@
 
       if (instErr) throw instErr;
 
-      // 3. Build splits for every installment (penny-exact!)
       const ownerIdx = participants.findIndex(p => p.person_id === card.owner_id);
       const remIdx = ownerIdx >= 0 ? ownerIdx : 0;
 
-      // If custom exact + MSI, pre-split each participant's exactCents across totalMonths
       let exactMatrix = null;
       if (state.expSplitType === 'custom' && state.customMode === 'exact') {
         exactMatrix = participants.map(p => splitCentsEqually(p.exactCents, totalMonths, 0));
@@ -1450,13 +1480,11 @@
       const { error: splitErr } = await sb.from('splits').insert(splitRows);
       if (splitErr) throw splitErr;
 
-      // 4. If came from Apple Pay inbox, mark classified
       if (pendingId) {
         await sb.from('pending_transactions').update({ status: 'classified' }).eq('id', pendingId);
       }
 
       document.getElementById('expenseModal').classList.add('hidden');
-      // Jump to the first installment's period if user isn't viewing it
       state.selectedPeriod = schedule[0].billing_period;
       updateMonthHeader();
       showToast(totalMonths > 1 ? `Guardado a ${totalMonths} MSI ✓` : 'Gasto guardado ✓');
@@ -1544,7 +1572,6 @@
   }
 
   function bindGlobalEvents() {
-    // Setup form (fallback if config.js wasn't edited yet)
     document.getElementById('setupForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const url = document.getElementById('cfgUrl').value.trim();
@@ -1552,10 +1579,18 @@
       localStorage.setItem('finanzas_sb_url', url);
       localStorage.setItem('finanzas_sb_key', key);
       initSupabaseClient(url, key);
+      sb.auth.onAuthStateChange((event, session) => {
+        if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+          triggerEnterApp(session.user);
+        } else if (event === 'SIGNED_OUT') {
+          appEnteredForUserId = null;
+          currentUser = null;
+          showScreen('loginScreen');
+        }
+      });
       showScreen('loginScreen');
     });
 
-    // Login form
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = document.getElementById('loginError');
@@ -1576,12 +1611,10 @@
       }
     });
 
-    // Logout
     document.getElementById('logoutBtn').addEventListener('click', async () => {
       await sb.auth.signOut();
     });
 
-    // Month navigation
     document.getElementById('prevMonthBtn').addEventListener('click', async () => {
       state.selectedPeriod = shiftPeriod(state.selectedPeriod, -1);
       updateMonthHeader();
@@ -1596,7 +1629,6 @@
 
     document.getElementById('refreshBtn').addEventListener('click', loadAllData);
 
-    // Summary mode switch
     document.getElementById('modePersonBtn').addEventListener('click', () => {
       state.summaryMode = 'person';
       updateSummaryModeButtons();
@@ -1608,12 +1640,13 @@
       renderSummary();
     });
 
-    // Bottom tabs
+    // Bottom tabs (all 4 tabs!)
+    const ALL_TABS = ['tabSummary', 'tabInbox', 'tabMsi', 'tabCards'];
     document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.tab;
         state.activeTab = target;
-        ['tabSummary', 'tabInbox', 'tabCards'].forEach(t => {
+        ALL_TABS.forEach(t => {
           document.getElementById(t).classList.toggle('hidden', t !== target);
         });
         document.querySelectorAll('.nav-item[data-tab]').forEach(b => {
@@ -1622,7 +1655,6 @@
       });
     });
 
-    // Expense modal open/close & form
     document.getElementById('openAddExpenseBtn').addEventListener('click', () => openExpenseModal(null));
     document.getElementById('closeExpenseModal').addEventListener('click', () => {
       document.getElementById('expenseModal').classList.add('hidden');
@@ -1670,7 +1702,6 @@
       renderCustomSplitUI();
     });
 
-    // Card modal open/close & form
     document.getElementById('openAddCardBtn').addEventListener('click', () => openCardModal(null));
     document.getElementById('closeCardModal').addEventListener('click', () => {
       document.getElementById('cardModal').classList.add('hidden');
@@ -1680,7 +1711,6 @@
     });
     document.getElementById('cardForm').addEventListener('submit', handleSaveCard);
 
-    // Alert diagnostics tester
     const runAlertTest = async (slug) => {
       const secret = document.getElementById('testSecretInput').value.trim();
       const out = document.getElementById('testAlertOutput');

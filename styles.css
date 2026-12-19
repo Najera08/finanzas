@@ -105,7 +105,7 @@ button {
   margin: 0 auto;
   min-height: 100dvh;
   padding-top: var(--safe-top);
-  padding-bottom: calc(92px + var(--safe-bottom));
+  padding-bottom: calc(96px + var(--safe-bottom));
 }
 
 .topbar {
@@ -252,6 +252,13 @@ button {
   margin-bottom: 14px;
 }
 
+.kpi-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
 .kpi-box {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -273,6 +280,7 @@ button {
 
 .kpi-value.green { color: var(--green); }
 .kpi-value.amber { color: var(--amber); }
+.kpi-value.blue { color: #60a5fa; }
 
 /* --- Segmented Control --- */
 .segmented {
@@ -838,7 +846,7 @@ button {
   margin-bottom: 13px;
 }
 
-/* --- Bottom Navigation --- */
+/* --- Bottom Navigation (5 symmetric columns: 2 left | + center | 2 right) --- */
 .bottom-nav {
   position: fixed;
   left: 50%;
@@ -851,11 +859,11 @@ button {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-top: 1px solid var(--border);
-  padding: 8px 10px calc(10px + var(--safe-bottom));
+  padding: 8px 6px calc(10px + var(--safe-bottom));
   display: grid;
-  grid-template-columns: 1fr 1fr auto 1fr;
+  grid-template-columns: 1fr 1fr 64px 1fr 1fr;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .nav-item {
@@ -863,11 +871,14 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  padding: 4px 6px;
+  padding: 4px 2px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .nav-item.active {
@@ -875,17 +886,17 @@ button {
 }
 
 .nav-icon {
-  font-size: 20px;
+  font-size: 19px;
   line-height: 1;
 }
 
 .nav-badge {
   position: absolute;
   top: 0;
-  right: 22%;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
+  right: 14%;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: 999px;
   background: var(--red);
   color: #fff;
@@ -908,7 +919,7 @@ button {
   align-items: center;
   justify-content: center;
   box-shadow: 0 8px 24px rgba(59, 130, 246, 0.45);
-  margin: -14px 6px 0;
+  margin: -16px auto 0;
 }
 
 .fab-add:active {
@@ -953,25 +964,27 @@ button {
 
 .empty-state {
   text-align: center;
-  padding: 36px 20px;
+  padding: 34px 20px;
   color: var(--text-muted);
   background: var(--surface);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
+  font-size: 14px;
 }
 
-.empty-state strong {
+.empty-state-title {
   display: block;
   color: var(--text);
-  margin-bottom: 6px;
-  font-size: 15px;
+  margin-bottom: 8px;
+  font-size: 15.5px;
+  font-weight: 700;
 }
 
 /* --- Toast --- */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(92px + var(--safe-bottom));
+  bottom: calc(96px + var(--safe-bottom));
   transform: translateX(-50%) translateY(20px);
   background: #1e293b;
   color: #fff;

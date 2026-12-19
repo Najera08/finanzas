@@ -101,27 +101,41 @@
         <div id="summaryContent"></div>
       </section>
 
-      <!-- TAB 2: BANDEJA APPLE PAY (POR CLASIFICAR) -->
+      <!-- TAB 2: POR CLASIFICAR (BANDEJA APPLE PAY) -->
       <section id="tabInbox" class="hidden">
         <div class="section-head" style="margin-top:0">
-          <h2>Bandeja Apple Pay</h2>
+          <h2>Por clasificar · Apple Pay</h2>
           <span id="inboxCountText" style="font-size:12px;color:var(--text-muted)">0 pendientes</span>
         </div>
         <div id="inboxContent"></div>
       </section>
 
-      <!-- TAB 3: TARJETAS, MSI Y AJUSTES -->
+      <!-- TAB 3: MESES SIN INTERESES (DEDICADA) -->
+      <section id="tabMsi" class="hidden">
+        <div class="section-head" style="margin-top:0">
+          <h2>Meses Sin Intereses activos</h2>
+          <span id="msiCountText" style="font-size:12px;color:var(--text-muted)">0 activos</span>
+        </div>
+        <div class="kpi-grid-2">
+          <div class="kpi-box">
+            <div class="kpi-label">Carga mensual MSI</div>
+            <div id="kpiMsiMonthly" class="kpi-value blue">$0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Saldo restante MSI</div>
+            <div id="kpiMsiRemaining" class="kpi-value amber">$0</div>
+          </div>
+        </div>
+        <div id="msiList"></div>
+      </section>
+
+      <!-- TAB 4: TARJETAS Y AJUSTES -->
       <section id="tabCards" class="hidden">
         <div class="section-head" style="margin-top:0">
           <h2>Tarjetas configuradas</h2>
           <button id="openAddCardBtn" class="btn btn-secondary btn-sm">+ Nueva tarjeta</button>
         </div>
         <div id="cardsManageList"></div>
-
-        <div class="section-head">
-          <h2>Meses Sin Intereses activos</h2>
-        </div>
-        <div id="msiList"></div>
 
         <div class="section-head">
           <h2>Diagnóstico de alertas (9:00 AM)</h2>
@@ -154,7 +168,7 @@
       </section>
     </main>
 
-    <!-- NAVEGACIÓN INFERIOR -->
+    <!-- NAVEGACIÓN INFERIOR SIMÉTRICA (2 izq · + centro · 2 der) -->
     <nav class="bottom-nav">
       <button class="nav-item active" data-tab="tabSummary">
         <span class="nav-icon">📊</span>
@@ -162,10 +176,14 @@
       </button>
       <button class="nav-item" data-tab="tabInbox">
         <span class="nav-icon">⚡</span>
-        <span>Apple Pay</span>
+        <span>Por clasificar</span>
         <span id="inboxBadge" class="nav-badge hidden">0</span>
       </button>
       <button id="openAddExpenseBtn" class="fab-add" aria-label="Agregar gasto">+</button>
+      <button class="nav-item" data-tab="tabMsi">
+        <span class="nav-icon">🗓️</span>
+        <span>MSI</span>
+      </button>
       <button class="nav-item" data-tab="tabCards">
         <span class="nav-icon">💳</span>
         <span>Tarjetas</span>
@@ -315,7 +333,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="./config.js"></script>
   <script src="./app.js"></script>
 </body>
